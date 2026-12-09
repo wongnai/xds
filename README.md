@@ -269,6 +269,34 @@ but existing connections will remain flowing. gRPC automatically reconnects to x
 This application exposes Prometheus metrics on `http://:9000/metrics`. Additionally, `http://:9000` dumps the current
 xDS configuration for debugging.
 
+## Troubleshooting
+
+### `produced zero addresses` or `NameResolver returned no usable address`
+
+The client found no endpoints for the name it dialed. Check, in this order:
+
+1. **The URI.** Write `xds:///<service>.<namespace>:<port>` with three slashes. The namespace is required: this is not
+   DNS, so there are no search domains.
+2. **The port.** Use the port listed in the Service (`spec.ports[].port`), not the pod's `targetPort`. As with a
+   ClusterIP, a port that isn't listed in the Service isn't served.
+3. **The name.** Open the debug page on port 9000 of an xDS pod (for example
+   `kubectl port-forward <xds-pod> 9000`, then open `http://localhost:9000`). The name you dial must appear exactly as
+   a Listener name.
+4. **The endpoints.** In the same output, follow the chain the client follows: Listener → RouteConfiguration →
+   Cluster → ClusterLoadAssignment. The ClusterLoadAssignment lists the IP addresses of the Service's ready pods. If
+   it is empty, check that the pods are ready and that `kubectl get endpoints <service> -n <namespace>` lists them.
+5. **The client logs.** The client resolves this chain, not the server, so its xDS logs show where it stops:
+   - Go: `GRPC_GO_LOG_SEVERITY_LEVEL=info` and `GRPC_GO_LOG_VERBOSITY_LEVEL=99`
+   - C++, Python, Ruby and other gRPC C-core languages: `GRPC_VERBOSITY=debug` and
+     `GRPC_TRACE=xds_client,xds_resolver`
+   - Java: set the `io.grpc.xds` logger to `FINEST`
+
+### Clients stop resolving after being idle
+
+Before v1.5.0, a channel that came back from idle mode could get no addresses ([#11](https://github.com/wongnai/xds/issues/11)).
+Upgrade the server to v1.5.0 or later. If you can't upgrade yet, disable channel idleness on the client, for example
+with `grpc.WithIdleTimeout(0)` in Go.
+
 ## License
 
 © 2022 Wongnai Media Co, Ltd.
