@@ -3,6 +3,7 @@ package snapshot
 import (
 	"context"
 	"fmt"
+	"net"
 	"sort"
 
 	"github.com/ccoveille/go-safecast/v2"
@@ -120,37 +121,42 @@ func (s *Snapshotter) kubeEndpointToResources(ep *corev1.Endpoints, n namer.Name
 		return val.resources
 	}
 
+	// Kubernetes puts pods whose ports resolve to different numbers (for
+	// example a named targetPort bound to different container ports) in
+	// separate subsets, so one port name can appear in several subsets. The
+	// Cluster refers to the port by name only, so emit one
+	// ClusterLoadAssignment per port name with the addresses of every subset.
+	// One per subset would give several CLAs the same name, and the snapshot
+	// keeps only one resource per name.
 	var out []types.Resource
+	clas := map[string]*endpointv3.ClusterLoadAssignment{}
 
 	for _, subset := range ep.Subsets {
 		for _, port := range subset.Ports {
-			var portName string
-			if port.Name == "" {
-				portName = fmt.Sprintf("%s.%s:%d", ep.Name, ep.Namespace, port.Port)
-			} else {
-				portName = fmt.Sprintf("%s.%s:%s", ep.Name, ep.Namespace, port.Name)
-			}
+			// Use the EDS service name kubeServicesToResources gives the Cluster:
+			// <name>.<namespace>:<port name>. Kubernetes copies the Service
+			// port's name to the Endpoints port, and the name can only be empty
+			// when the Service has a single port, so the name (empty or not)
+			// identifies the port on both sides.
+			claName := n.NameEndpoint(net.JoinHostPort(fmt.Sprintf("%s.%s", ep.Name, ep.Namespace), port.Name))
 
-			cla := &endpointv3.ClusterLoadAssignment{
-				ClusterName: n.NameEndpoint(portName),
-				Endpoints: []*endpointv3.LocalityLbEndpoints{
-					{
-						LoadBalancingWeight: wrapperspb.UInt32(1),
-						Locality:            &corev3.Locality{},
-						LbEndpoints:         []*endpointv3.LbEndpoint{},
+			cla, ok := clas[claName]
+			if !ok {
+				cla = &endpointv3.ClusterLoadAssignment{
+					ClusterName: claName,
+					Endpoints: []*endpointv3.LocalityLbEndpoints{
+						{
+							LoadBalancingWeight: wrapperspb.UInt32(1),
+							Locality:            &corev3.Locality{},
+							LbEndpoints:         []*endpointv3.LbEndpoint{},
+						},
 					},
-				},
+				}
+				clas[claName] = cla
+				out = append(out, cla)
 			}
-			out = append(out, cla)
 
-			sortedAddresses := subset.Addresses
-			sort.SliceStable(sortedAddresses, func(i, j int) bool {
-				l := sortedAddresses[i].IP
-				r := sortedAddresses[j].IP
-				return l < r
-			})
-
-			for _, addr := range sortedAddresses {
+			for _, addr := range subset.Addresses {
 				hostname := addr.Hostname
 				if hostname == "" && addr.TargetRef != nil {
 					hostname = fmt.Sprintf("%s.%s", addr.TargetRef.Name, addr.TargetRef.Namespace)
@@ -182,10 +188,29 @@ func (s *Snapshotter) kubeEndpointToResources(ep *corev1.Endpoints, n namer.Name
 		}
 	}
 
+	// Sort the emitted endpoints, not the Endpoints object (it belongs to the
+	// informer store), so the output doesn't depend on the order of subsets
+	// and addresses.
+	for _, cla := range clas {
+		sortLbEndpoints(cla.Endpoints[0].LbEndpoints)
+	}
+
 	s.endpointResourceCache[cacheKey] = endpointCacheItem{
 		version:   ep.ResourceVersion,
 		resources: out,
 	}
 
 	return out
+}
+
+// sortLbEndpoints orders endpoints by IP address, then by port.
+func sortLbEndpoints(endpoints []*endpointv3.LbEndpoint) {
+	sort.SliceStable(endpoints, func(i, j int) bool {
+		l := endpoints[i].GetEndpoint().GetAddress().GetSocketAddress()
+		r := endpoints[j].GetEndpoint().GetAddress().GetSocketAddress()
+		if l.GetAddress() != r.GetAddress() {
+			return l.GetAddress() < r.GetAddress()
+		}
+		return l.GetPortValue() < r.GetPortValue()
+	})
 }

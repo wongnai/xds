@@ -1,9 +1,11 @@
 package test_test
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -200,6 +202,43 @@ func (s *XdsIntegrationTestSuite) TestValidTarget() {
 	//	_, err := client.Check(t.Context(), &grpc_health_v1.HealthCheckRequest{Service: "test2"})
 	//	assert.NoError(t, err)
 	// })
+}
+
+func (s *XdsIntegrationTestSuite) TestUnnamedPort() {
+	svc := s.createFakeService("unnamed", "default", 0, false)
+
+	// A Service with a single port may leave it unnamed. Kubernetes then
+	// leaves the Endpoints port unnamed too, and sets it to the pod's port.
+	svcManifest := &test.K8SService{
+		Name:      "unnamed",
+		Namespace: "default",
+		Ports: []corev1.ServicePort{{
+			Port:     2,
+			Protocol: corev1.ProtocolTCP,
+		}},
+	}
+	err := s.kube.Tracker().Add(svcManifest.AsK8S())
+	s.Require().NoError(err)
+	endpointManifest := &test.K8SEndpoint{
+		Name:      "unnamed",
+		Namespace: "default",
+		IP:        []string{svc.Host()},
+		Ports: []corev1.EndpointPort{{ //nolint:staticcheck // We use Endpoint to simulate legacy Kube compatibility
+			Port: svc.Port(),
+		}},
+	}
+	err = s.kube.Tracker().Add(endpointManifest.AsK8S()) //nolint:staticcheck // See above
+	s.Require().NoError(err)
+
+	svc.On("Check", mock.Anything, "test").Return(&grpc_health_v1.HealthCheckResponse{Status: grpc_health_v1.HealthCheckResponse_SERVING}, nil)
+
+	// Without endpoints the client would wait for them until the deadline
+	ctx, cancel := context.WithTimeout(s.T().Context(), 10*time.Second)
+	defer cancel()
+
+	client := s.getClient("xds:///unnamed.default:2")
+	_, err = client.Check(ctx, &grpc_health_v1.HealthCheckRequest{Service: "test"})
+	s.Require().NoError(err)
 }
 
 func (s *XdsIntegrationTestSuite) TestApiGateway() {
