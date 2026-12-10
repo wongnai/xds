@@ -285,6 +285,8 @@ The client found no endpoints for the name it dialed. Check, in this order:
 4. **The endpoints.** In the same output, follow the chain the client follows: Listener → RouteConfiguration →
    Cluster → ClusterLoadAssignment. The ClusterLoadAssignment lists the IP addresses of the Service's ready pods. If
    it is empty, check that the pods are ready and that `kubectl get endpoints <service> -n <namespace>` lists them.
+   If you write Endpoints by hand, give each port the same name as the Service port: xds matches them by name, as
+   Kubernetes does.
 5. **The client logs.** The client resolves this chain, not the server, so its xDS logs show where it stops:
    - Go: `GRPC_GO_LOG_SEVERITY_LEVEL=info` and `GRPC_GO_LOG_VERBOSITY_LEVEL=99`
    - C++, Python, Ruby and other gRPC C-core languages: `GRPC_VERBOSITY=debug` and
