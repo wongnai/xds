@@ -114,3 +114,64 @@ func TestKubeEndpointToResources_CacheReuseOnSameNamerAndVersion(t *testing.T) {
 	require.NotEmpty(t, second)
 	assert.Same(t, &first[0], &second[0], "cache should return same backing resources")
 }
+
+func TestKubeEndpointToResources_UnnamedPortMatchesClusterServiceName(t *testing.T) {
+	// A Service with a single port may leave it unnamed, and Kubernetes then
+	// leaves the Endpoints port unnamed too. The Endpoints port is the pod's
+	// port, which can differ from the Service port.
+	svc := makeService("foo", "default", "", 80)
+	ep := makeEndpoints("foo", "default", "10.0.0.1", "", 8080)
+
+	for _, n := range []namer.Namer{namer.LocalNamer(), namer.XDSTPNamer("alpha")} {
+		t.Run(n.Scope(), func(t *testing.T) {
+			_, _, clusters := indexResources(t, kubeServicesToResources([]*corev1.Service{svc}, n))
+			require.Len(t, clusters, 1)
+			var serviceName string
+			for _, cluster := range clusters {
+				serviceName = cluster.EdsClusterConfig.ServiceName
+			}
+
+			clas := indexCLAs(t, newSnapshotterForTest().kubeEndpointToResources(ep, n))
+			require.Contains(t, clas, serviceName, "the Cluster's EDS service name must have a ClusterLoadAssignment")
+
+			cla := clas[serviceName]
+			require.Len(t, cla.Endpoints[0].LbEndpoints, 1)
+			addr := cla.Endpoints[0].LbEndpoints[0].GetEndpoint().Address.GetSocketAddress()
+			assert.Equal(t, "10.0.0.1", addr.Address)
+			assert.Equal(t, uint32(8080), addr.GetPortValue())
+		})
+	}
+}
+
+func TestKubeEndpointToResources_MergesSubsetsOfOnePort(t *testing.T) {
+	// Pods whose named targetPort resolves to different numbers are put in
+	// separate subsets that share the port name.
+	ep := &corev1.Endpoints{ //nolint:staticcheck // legacy Kube API on purpose
+		ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "default", ResourceVersion: "1"},
+		Subsets: []corev1.EndpointSubset{ //nolint:staticcheck
+			{
+				Addresses: []corev1.EndpointAddress{{IP: "10.0.0.2"}},        //nolint:staticcheck
+				Ports:     []corev1.EndpointPort{{Name: "grpc", Port: 8080}}, //nolint:staticcheck
+			},
+			{
+				Addresses: []corev1.EndpointAddress{{IP: "10.0.0.1"}},        //nolint:staticcheck
+				Ports:     []corev1.EndpointPort{{Name: "grpc", Port: 9090}}, //nolint:staticcheck
+			},
+		},
+	}
+
+	resources := newSnapshotterForTest().kubeEndpointToResources(ep, namer.LocalNamer())
+
+	require.Len(t, resources, 1, "expected one ClusterLoadAssignment per port name")
+	cla := resources[0].(*endpointv3.ClusterLoadAssignment)
+	assert.Equal(t, "foo.default:grpc", cla.ClusterName)
+
+	lbEndpoints := cla.Endpoints[0].LbEndpoints
+	require.Len(t, lbEndpoints, 2, "expected the addresses of both subsets")
+	first := lbEndpoints[0].GetEndpoint().Address.GetSocketAddress()
+	second := lbEndpoints[1].GetEndpoint().Address.GetSocketAddress()
+	assert.Equal(t, "10.0.0.1", first.Address)
+	assert.Equal(t, uint32(9090), first.GetPortValue())
+	assert.Equal(t, "10.0.0.2", second.Address)
+	assert.Equal(t, uint32(8080), second.GetPortValue())
+}
