@@ -33,7 +33,7 @@ func (s *Snapshotter) startServices(ctx context.Context) error {
 		klog.Warning("emit before ready")
 	}
 
-	store := k8scache.NewUndeltaStore(func(v []interface{}) {
+	store := newStrippingUndeltaStore(func(v []interface{}) {
 		emit()
 	}, k8scache.DeletionHandlingMetaNamespaceKeyFunc)
 

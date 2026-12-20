@@ -36,7 +36,7 @@ type endpointCacheItem struct {
 func (s *Snapshotter) startEndpoints(ctx context.Context) error {
 	emit := func() {}
 
-	store := k8scache.NewUndeltaStore(func(v []interface{}) {
+	store := newStrippingUndeltaStore(func(v []interface{}) {
 		emit()
 	}, k8scache.DeletionHandlingMetaNamespaceKeyFunc)
 
