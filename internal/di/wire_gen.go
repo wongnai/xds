@@ -18,7 +18,7 @@ import (
 
 func InitializeServer(ctx context.Context, cfg config.Config) (Servers, func(), error) {
 	v := ProvideOtelGrpcServerOptions()
-	server, cleanup := ProvideGrpcServer(v)
+	server, cleanup := ProvideGrpcServer(v, cfg)
 	restConfig, err := ProvideClientConfig()
 	if err != nil {
 		cleanup()
@@ -79,7 +79,7 @@ func InitializeServer(ctx context.Context, cfg config.Config) (Servers, func(), 
 
 func InitializeTestServer(ctx context.Context, kubeClient kubernetes.Interface, cfg config.Config) (TestServer, func(), error) {
 	v := ProvideGrpcTestOption()
-	server, cleanup := ProvideGrpcServer(v)
+	server, cleanup := ProvideGrpcServer(v, cfg)
 	snapshotter, cleanup2 := ProvideSnapshotter(ctx, kubeClient, cfg)
 	callbackFuncs := ProvideXdsLogger()
 	serverServer, cleanup3 := ProvideXdsServer(ctx, snapshotter, callbackFuncs)

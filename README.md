@@ -39,6 +39,18 @@ pods.
 - `--local-cluster=<name>` (default unset): when set, the server emits each resource under both its bare local name and
   `xdstp://<name>/...` (gRPC A47 federation). Leave unset for local-only emission. See [Federation](#federation-xdstp-authorities) below.
 
+### Environment variables
+
+- `XDS_GRPC_MAX_CONNECTION_AGE` (default unset = never): close client connections after this age, as a
+  [Go duration](https://pkg.go.dev/time#ParseDuration) such as `30m`. Clients then reconnect, which spreads them evenly
+  again across xDS replicas after a rollout. gRPC adds ±10% jitter. Each reconnect re-sends the client's full config.
+- `XDS_GRPC_MAX_CONNECTION_AGE_GRACE` (default `1m`): how long open streams may continue after the max age before the
+  connection is closed. Only used when `XDS_GRPC_MAX_CONNECTION_AGE` is set. It must be finite for clients to move:
+  an xDS stream never ends on its own.
+- `ENABLE_GRPC_REFLECTION`: set to `true` to register the gRPC reflection service.
+
+An invalid duration stops the server at startup.
+
 ### Usage with Nix
 
 The server can be built with Nix Flakes: `nix build '.#'`
