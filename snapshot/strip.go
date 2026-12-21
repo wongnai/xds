@@ -37,8 +37,20 @@ type strippingStore struct {
 	*k8scache.UndeltaStore
 }
 
-func newStrippingUndeltaStore(push func([]interface{}), keyFunc k8scache.KeyFunc) strippingStore {
-	return strippingStore{UndeltaStore: k8scache.NewUndeltaStore(push, keyFunc)}
+// newStrippingStore wraps store so that every object is passed through
+// stripUnusedFields before store keeps it.
+//
+// Why: the reflector keeps every Service and Endpoints object in the cluster
+// in store for the life of the process. managedFields and the kubectl
+// last-applied annotation are often larger than the rest of the object, and
+// the snapshotter never reads them, so stripping them cuts that memory.
+// client-go's SharedInformer can do this with SetTransform, but
+// a plain Reflector writing into an UndeltaStore has no such hook, so the
+// store is wrapped instead.
+//
+// The caller creates store, so it controls the push function and key function.
+func newStrippingStore(store *k8scache.UndeltaStore) strippingStore {
+	return strippingStore{UndeltaStore: store}
 }
 
 func (s strippingStore) Add(obj interface{}) error {

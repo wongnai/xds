@@ -38,9 +38,9 @@ func TestStripUnusedFields_NonObject(t *testing.T) {
 
 func TestStrippingStore(t *testing.T) {
 	var pushed []interface{}
-	store := newStrippingUndeltaStore(func(v []interface{}) {
+	store := newStrippingStore(k8scache.NewUndeltaStore(func(v []interface{}) {
 		pushed = v
-	}, k8scache.DeletionHandlingMetaNamespaceKeyFunc)
+	}, k8scache.DeletionHandlingMetaNamespaceKeyFunc))
 
 	assertStripped := func() {
 		t.Helper()
