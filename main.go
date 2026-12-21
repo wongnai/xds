@@ -17,7 +17,10 @@ import (
 func main() {
 	klog.InitFlags(nil)
 
-	cfg := config.ParseFlags()
+	cfg, err := config.ParseFlags()
+	if err != nil {
+		klog.Fatal(err)
+	}
 
 	ctx := context.Background()
 

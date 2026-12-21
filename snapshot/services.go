@@ -33,9 +33,9 @@ func (s *Snapshotter) startServices(ctx context.Context) error {
 		klog.Warning("emit before ready")
 	}
 
-	store := k8scache.NewUndeltaStore(func(v []interface{}) {
+	store := newStrippingStore(k8scache.NewUndeltaStore(func(v []interface{}) {
 		emit()
-	}, k8scache.DeletionHandlingMetaNamespaceKeyFunc)
+	}, k8scache.DeletionHandlingMetaNamespaceKeyFunc))
 
 	reflector := k8scache.NewReflector(&k8scache.ListWatch{
 		ListWithContextFunc: func(ctx context.Context, options metav1.ListOptions) (runtime.Object, error) {

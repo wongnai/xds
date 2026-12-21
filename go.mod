@@ -1,8 +1,6 @@
 module github.com/wongnai/xds
 
-go 1.24.0
-
-toolchain go1.24.3
+go 1.27.0
 
 require (
 	github.com/ccoveille/go-safecast/v2 v2.0.0

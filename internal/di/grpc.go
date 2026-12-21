@@ -4,11 +4,13 @@ import (
 	"os"
 
 	"github.com/google/wire"
+	"github.com/wongnai/xds/internal/config"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/channelz/service"
 	"google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/keepalive"
 	reflectionservice "google.golang.org/grpc/reflection"
 )
 
@@ -26,7 +28,15 @@ func ProvideOtelGrpcServerOptions() []grpc.ServerOption {
 	}
 }
 
-func ProvideGrpcServer(serverOptions []grpc.ServerOption) (*grpc.Server, func()) {
+func ProvideGrpcServer(serverOptions []grpc.ServerOption, cfg config.Config) (*grpc.Server, func()) {
+	if cfg.GrpcMaxConnectionAge > 0 {
+		// Without a max age, ADS streams stay on one replica forever, so the
+		// load stays uneven across replicas after a rollout. gRPC adds ±10% jitter.
+		serverOptions = append(serverOptions, grpc.KeepaliveParams(keepalive.ServerParameters{
+			MaxConnectionAge:      cfg.GrpcMaxConnectionAge,
+			MaxConnectionAgeGrace: cfg.GrpcMaxConnectionAgeGrace,
+		}))
+	}
 	server := grpc.NewServer(serverOptions...)
 	return server, func() {
 		server.GracefulStop()
